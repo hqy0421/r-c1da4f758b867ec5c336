@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { record } from '../airlog/receipts.ts';
+import { record, normalizeRound } from '../airlog/receipts.ts';
 import { replay, scheduleMakeup, simulate } from '../replay/session.ts';
 import { activateNotice, compile, publish } from '../rundown/compile.ts';
 import { sampleDay, station } from '../schedule/fixture.ts';
@@ -94,13 +94,18 @@ export function createDesk({ file, now = () => new Date().toISOString() }: { fil
             }
             case '/api/publish':
               return publish(station, draft, versions, time);
-            case '/api/receipt':
-              return record(versions, entries, { id: string(body.id), source: string(body.source),
+            case '/api/receipt': {
+              const source = typeof body.source === 'string' ? body.source
+                : typeof body.device === 'string' ? body.device : string(body.source);
+              return record(versions, entries, { id: string(body.id), source,
                 version: string(body.version), region: string(body.region),
-                segment: body.segment === null ? null : string(body.segment), start: number(body.start), end: number(body.end) });
+                segment: body.segment === null ? null : string(body.segment),
+                round: normalizeRound(body.round ?? body.roundId),
+                start: number(body.start), end: number(body.end) });
+            }
             case '/api/simulate':
               return simulate(versions, entries, string(body.version), string(body.region), string(body.segment),
-                number(body.delay), number(body.trim));
+                number(body.delay), number(body.trim), normalizeRound(body.round ?? body.roundId));
             case '/api/makeup':
               return scheduleMakeup(station, draft, versions, entries, {
                 version: string(body.version), region: string(body.region), segment: string(body.segment),

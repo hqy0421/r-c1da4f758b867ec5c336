@@ -8,15 +8,16 @@ import { requireFact, slotWindow, upsertSlot } from '../schedule/model.ts';
 import type { Draft, Slot, Station } from '../schedule/model.ts';
 
 export function simulate(versions: Version[], entries: Entry[], versionId: string, region: string,
-  segmentId: string, delay: number, trim: number) {
+  segmentId: string, delay: number, trim: number, round?: string) {
   const segment = laneFor(versionFor(versions, versionId), region).segments.find(s => s.id === segmentId);
   requireFact(segment, '请选择要模拟的节目切片');
   requireFact(Number.isInteger(delay) && Math.abs(delay) <= 60 &&
     Number.isInteger(trim) && trim >= 0, '模拟偏移须在 ±60 分钟内，缩短量须为非负整数');
   const start = segment.start + delay * 60000;
+  const roundTag = round?.trim() || undefined;
   return record(versions, entries, {
-    id: 'sim:' + [versionId, region, segmentId, delay, trim].join('/'),
-    version: versionId, region, segment: segmentId, source: 'simulation', start,
+    id: 'sim:' + [versionId, region, segmentId, delay, trim].join('/') + (roundTag ? '/' + roundTag : ''),
+    version: versionId, region, segment: segmentId, source: 'simulation', round: roundTag, start,
     end: start + segment.end - segment.start - trim * 60000
   });
 }

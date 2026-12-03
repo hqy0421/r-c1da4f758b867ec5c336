@@ -99,6 +99,95 @@ function renderDraft() {
     [segment.title, kinds[segment.kind], windowLabel(segment)])));
 }
 
+function durationLabel(ms) {
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return minutes + ' 分钟';
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours + ' 小时' + (rest ? rest + ' 分钟' : '');
+}
+
+const statusNames = { covered: '完整', partial: '部分', missing: '缺播' };
+function statusBadge(status) {
+  return node('span', statusNames[status] ?? status, 'status-badge ' + status);
+}
+
+function windowList(windows) {
+  return list(windows.map(windowLabel));
+}
+
+/** 一个轮次内按观察点（发出设备）分别列示凭证与该来源区间。 */
+function sourceEvidenceCell(round) {
+  const wrap = node('div', undefined, 'source-evidence');
+  for (const source of round.sources) {
+    const block = node('div', undefined, 'source-block');
+    const head = node('div', undefined, 'source-head');
+    head.append(node('span', source.source, 'source-name'));
+    head.append(node('span', source.receipts.length + ' 条凭证 · 计划内净覆盖 ' + durationLabel(source.coveredMs), 'source-meta'));
+    block.append(head);
+    block.append(list(source.receipts.map(entry =>
+      '#' + entry.sequence + ' ' + entry.id + ' · ' + windowLabel(entry))));
+    block.append(node('div', '该设备实播区间：' + source.union.map(windowLabel).join('、'), 'source-ranges'));
+    wrap.append(block);
+  }
+  return wrap;
+}
+
+function roundTable(row) {
+  const wrap = node('div', undefined, 'table-scroll');
+  const tableEl = node('table');
+  const header = tableEl.createTHead().insertRow();
+  for (const label of ['播出轮次', '跨来源合并净覆盖', '缺口', '超出计划', '状态', '证据来源（按设备分别列示）']) {
+    const cell = node('th', label);
+    cell.scope = 'col';
+    header.append(cell);
+  }
+  const body = tableEl.createTBody();
+  if (!row.rounds.length) {
+    const tr = body.insertRow();
+    const cell = tr.insertCell();
+    cell.colSpan = 6;
+    cell.textContent = '该切片在当前凭证截点前没有任何实播凭证。';
+  }
+  for (const round of row.rounds) {
+    const tr = body.insertRow();
+    const roundCell = tr.insertCell();
+    roundCell.append(node('div', round.label, 'round-name'));
+    roundCell.append(node('div', round.receipts.length + ' 条凭证 · 净覆盖 ' +
+      durationLabel(round.coveredMs) + ' / 计划 ' + durationLabel(round.plannedMs), 'round-meta'));
+    const coveredCell = tr.insertCell();
+    coveredCell.append(windowList(round.covered));
+    const missingCell = tr.insertCell();
+    missingCell.append(windowList(round.missing));
+    const outsideCell = tr.insertCell();
+    outsideCell.append(windowList(round.outside));
+    const statusCell = tr.insertCell();
+    statusCell.append(statusBadge(round.status));
+    tr.insertCell().append(sourceEvidenceCell(round));
+  }
+  wrap.append(tableEl);
+  return wrap;
+}
+
+function renderComparison(playback) {
+  const container = element('comparison');
+  container.replaceChildren();
+  for (const row of playback.rows) {
+    const card = node('section', undefined, 'recon-card');
+    const head = node('div', undefined, 'recon-head');
+    head.append(node('h3', row.segment.title));
+    head.append(node('span', windowLabel(row.segment), 'recon-plan'));
+    const headline = node('span', undefined, 'recon-headline');
+    headline.append(statusBadge(row.status));
+    headline.append(node('span', '最早轮次净覆盖 ' + durationLabel(row.coveredMs) +
+      ' / 计划 ' + durationLabel(row.segment.end - row.segment.start), 'recon-cover'));
+    head.append(headline);
+    card.append(head);
+    card.append(roundTable(row));
+    container.append(card);
+  }
+}
+
 let replayRequest = 0;
 let replayContext;
 async function renderReplay() {
@@ -111,13 +200,7 @@ async function renderReplay() {
   if (request !== replayRequest) return;
   element('replay-meta').textContent = playback.version + ' · 签发 ' + playback.issuedAt +
     ' · 截至凭证 #' + playback.through;
-  const names = { covered: '完整', partial: '部分', missing: '缺播' };
-  const rows = playback.rows.map(row => [
-    row.segment.title, windowLabel(row.segment), node('span', names[row.status], row.status),
-    list(row.missing.map(windowLabel)), list(row.outside.map(windowLabel)),
-    list(row.receipts.map(entry => '#' + entry.sequence + ' ' + entry.id + ' · ' + entry.source + ' · ' + windowLabel(entry)))
-  ]);
-  element('comparison').replaceChildren(table(['计划片段', '计划时间', '覆盖', '缺口', '超出计划', '实播凭证'], rows));
+  renderComparison(playback);
   const interrupted = element('interruptions');
   interrupted.replaceChildren();
   if (playback.interrupted.length) interrupted.append(node('p', '公告切入'), list(playback.interrupted.map(item =>
@@ -125,10 +208,15 @@ async function renderReplay() {
   const unmatched = element('unmatched');
   unmatched.replaceChildren();
   if (playback.unmatched.length) unmatched.append(node('p', '无计划切片的凭证'), list(playback.unmatched.map(entry =>
-    '#' + entry.sequence + ' ' + entry.id + ' · ' + entry.source + ' · ' + windowLabel(entry))));
-  const segments = playback.rows.map(row => [row.segment.id, row.segment.title + ' · ' + windowLabel(row.segment)]);
-  options(element('simulate').elements.segment, segments);
-  options(element('receipt').elements.segment, [['', '计划外实播']].concat(segments));
+    '#' + entry.sequence + ' ' + entry.id + ' · ' + entry.source +
+    (entry.round ? ' · 轮次 ' + entry.round : '') + ' · ' + windowLabel(entry))));
+  const segmentChoices = [];
+  for (const row of playback.rows) {
+    const choice = [row.segment.id, row.segment.title + ' · ' + windowLabel(row.segment)];
+    if (!segmentChoices.some(([id]) => id === row.segment.id)) segmentChoices.push(choice);
+  }
+  options(element('simulate').elements.segment, segmentChoices);
+  options(element('receipt').elements.segment, [['', '计划外实播']].concat(segmentChoices));
   options(element('makeup').elements.segment, playback.rows
     .filter(row => row.segment.kind === 'show' && row.missing.length)
     .map(row => [row.segment.id, row.segment.title + ' · ' + windowLabel(row.segment)]));

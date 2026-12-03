@@ -63,6 +63,7 @@
           <label>计划片段 <select name="segment" data-segments required></select></label>
           <label>偏移（分钟） <input name="delay" type="number" value="0" min="-60" max="60" required></label>
           <label>缩短（分钟） <input name="trim" type="number" min="0" value="0" required></label>
+          <label>播出轮次（可选） <input name="round" maxlength="64" placeholder="留空＝默认轮次"></label>
           <button>生成实播凭证</button>
         </form>
       </details>
@@ -70,7 +71,8 @@
         <summary>录入设备凭证</summary>
         <form id="receipt">
           <label>凭证编号 <input name="id" required></label>
-          <label>凭证来源 <input name="source" required></label>
+          <label>凭证来源 / 设备 <input name="source" required placeholder="如 控制台、监听器"></label>
+          <label>播出轮次 <input name="round" maxlength="64" placeholder="同一次播出留空；另一轮填轮次名"></label>
           <label>计划片段 <select name="segment" data-segments></select></label>
           <label>实播 UTC 开始 <input name="start" type="datetime-local" required></label>
           <label>实播 UTC 结束 <input name="end" type="datetime-local" required></label>
